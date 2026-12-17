@@ -1,0 +1,13 @@
+/vendor/
+/dist/
+/work/
+/output/
+/debian/.debhelper/
+/debian/debhelper-build-stamp
+/debian/files
+/debian/em28xx-microscope-dkms/
+/debian/*.substvars
+/debian/*.debhelper.log
+/debian/*.debhelper
+*.pyc
+__pycache__/

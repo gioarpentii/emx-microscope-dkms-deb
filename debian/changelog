@@ -1,0 +1,5 @@
+em28xx-microscope (0.1.0) unstable; urgency=medium
+
+  * Initial experimental DKMS packaging of EM2750/MT9M001 fixes.
+
+ -- EM28xx Microscope Project <maintainer@example.invalid>  Thu, 17 Dec 2026 12:00:00 +0000

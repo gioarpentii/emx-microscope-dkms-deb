@@ -1,0 +1,16 @@
+Source: em28xx-microscope
+Section: kernel
+Priority: optional
+Maintainer: EM28xx Microscope Project <maintainer@example.invalid>
+Build-Depends: debhelper-compat (= 13), dh-dkms, python3
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+
+Package: em28xx-microscope-dkms
+Architecture: all
+Depends: ${misc:Depends}, dkms, build-essential, kmod
+Recommends: v4l-utils, usbutils
+Description: EM2750 microscope support for MT9M001 sensor (DKMS)
+ Replacement EM28xx modules with fixes for the MT9M001 revision 0x8421.
+ Includes Linux 6.12 and 6.18 driver source baselines and builds for the
+ installed kernel using DKMS and matching headers.

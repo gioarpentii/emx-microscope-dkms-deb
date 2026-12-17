@@ -1,0 +1,24 @@
+PACKAGE_NAME="em28xx-microscope"
+PACKAGE_VERSION="#MODULE_VERSION#"
+AUTOINSTALL="yes"
+BUILD_EXCLUSIVE_KERNEL='^6\.(12|18)([.-]|$)'
+BUILD_EXCLUSIVE_CONFIG="CONFIG_VIDEO_EM28XX CONFIG_VIDEO_EM28XX_V4L2"
+MAKE[0]="bash ./build-module.sh '${kernelver}' '${kernel_source_dir}'"
+CLEAN="rm -rf work output"
+
+# Install all enabled em28xx companions from the same source baseline.
+# During dkms add there may be no target headers; declare the two required modules.
+BUILT_MODULE_NAME[0]="em28xx"
+BUILT_MODULE_NAME[1]="em28xx-v4l"
+config="${kernel_source_dir:-/lib/modules/${kernelver}/build}/include/config/auto.conf"
+if [ -r "$config" ]; then
+    for entry in VIDEO_EM28XX_ALSA:em28xx-alsa VIDEO_EM28XX_DVB:em28xx-dvb VIDEO_EM28XX_RC:em28xx-rc; do
+        if grep -qx "CONFIG_${entry%:*}=m" "$config"; then
+            BUILT_MODULE_NAME+=("${entry#*:}")
+        fi
+    done
+fi
+for i in "${!BUILT_MODULE_NAME[@]}"; do
+    BUILT_MODULE_LOCATION[$i]="output"
+    DEST_MODULE_LOCATION[$i]="/kernel/drivers/media/usb/em28xx"
+done

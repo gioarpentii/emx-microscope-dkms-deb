@@ -1,0 +1,22 @@
+#!/usr/bin/make -f
+VERSION := $(shell dpkg-parsechangelog -SVersion)
+DEST := debian/em28xx-microscope-dkms/usr/src/em28xx-microscope-$(VERSION)
+
+%:
+	dh $@ --with dkms
+
+override_dh_auto_configure:
+
+override_dh_auto_build:
+
+override_dh_auto_test:
+	env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+
+override_dh_auto_install:
+	test -f vendor/6.12/UPSTREAM
+	test -f vendor/6.18/UPSTREAM
+	install -d $(DEST)
+	install -m 755 dkms/build-module.sh $(DEST)/build-module.sh
+	cp -a vendor $(DEST)/
+
+override_dh_auto_clean:

@@ -1,0 +1,103 @@
+From: Local EM2750/MT9M001 support
+Subject: [PATCH] media: em28xx: support MT9M001 revision 0x8421
+
+This patch adds support for an EM2750 microscope camera using a Micron
+MT9M001 sensor with chip ID 0x8421.
+
+The sensor responds at I2C address 0xba. Register 0x00 returns 0x8421,
+while register 0xff returns 0x0000, so the normal mirrored-ID validation
+must be bypassed for this known sensor revision.
+
+The existing MT9M001 path initializes the sensor directly and does not
+create a V4L2 sensor subdevice. Skip decoder-oriented automatic media
+graph creation for this sensor, otherwise /dev/videoX is registered and
+immediately removed with "Decoder not found".
+
+---
+ drivers/media/usb/em28xx/em28xx-camera.c | 18 ++++++++++++++----
+ drivers/media/usb/em28xx/em28xx-video.c  | 17 ++++++++++++-----
+ 2 files changed, 26 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/media/usb/em28xx/em28xx-camera.c b/drivers/media/usb/em28xx/em28xx-camera.c
+index 000000000000..111111111111 100644
+--- a/drivers/media/usb/em28xx/em28xx-camera.c
++++ b/drivers/media/usb/em28xx/em28xx-camera.c
+@@ -110,15 +110,24 @@ static int em28xx_probe_sensor_micron(struct em28xx *dev)
+ 		}
+ 		id = swab16(ret); /* LE -> BE */
+-		/* Read chip ID from register 0xff */
+-		ret = i2c_smbus_read_word_data(client, 0xff);
+-		if (ret < 0) {
+-			dev_err(&dev->intf->dev,
+-				"couldn't read from i2c device 0x%02x: error %i\n",
+-				client->addr << 1, ret);
+-			continue;
+-		}
+-		/* Validate chip ID to be sure we have a Micron device */
+-		if (id != swab16(ret))
+-			continue;
++
++		/*
++		 * MT9M001 revision 0x8421 responds at 0xba and returns its
++		 * chip ID from register 0x00, but register 0xff returns zero
++		 * instead of mirroring the ID. Keep the normal mirrored-ID
++		 * validation for all other Micron sensors.
++		 */
++		if (!((client->addr == (0xba >> 1)) &&
++		      (id == 0x8421 || id == 0x8431))) {
++			ret = i2c_smbus_read_word_data(client, 0xff);
++			if (ret < 0) {
++				dev_err(&dev->intf->dev,
++					"couldn't read from i2c device 0x%02x: error %i\n",
++					client->addr << 1, ret);
++				continue;
++			}
++
++			if (id != swab16(ret))
++				continue;
++		}
++
+ 		/* Check chip ID */
+ 		switch (id) {
+ 		case 0x1222:
+@@ -137,6 +146,7 @@ static int em28xx_probe_sensor_micron(struct em28xx *dev)
+ 			name = "MT9V011"; /* MI360 */ /* 640x480 */
+ 			dev->em28xx_sensor = EM28XX_MT9V011;
+ 			break;
++		case 0x8421:
+ 		case 0x8431:
+ 			name = "MT9M001"; /* 1280x1024 */
+ 			dev->em28xx_sensor = EM28XX_MT9M001;
+diff --git a/drivers/media/usb/em28xx/em28xx-video.c b/drivers/media/usb/em28xx/em28xx-video.c
+index 222222222222..333333333333 100644
+--- a/drivers/media/usb/em28xx/em28xx-video.c
++++ b/drivers/media/usb/em28xx/em28xx-video.c
+@@ -2850,12 +2850,19 @@ static int em28xx_v4l2_init(struct em28xx *dev)
+ 	em28xx_v4l2_create_entities(dev);
+
+ #ifdef CONFIG_MEDIA_CONTROLLER
+-	ret = v4l2_mc_create_media_graph(dev->media_dev);
+-	if (ret) {
+-		dev_err(&dev->intf->dev,
+-			"failed to create media graph\n");
+-		goto unregister_dev;
++	/*
++	 * The legacy MT9M001 webcam path initializes the sensor directly
++	 * and does not create a V4L2 sensor subdevice. The generic graph
++	 * helper consequently looks for an analog decoder and fails.
++	 */
++	if (dev->em28xx_sensor != EM28XX_MT9M001) {
++		ret = v4l2_mc_create_media_graph(dev->media_dev);
++		if (ret) {
++			dev_err(&dev->intf->dev,
++				"failed to create media graph\n");
++			goto unregister_dev;
++		}
++	} else {
++		dev_info(&dev->intf->dev,
++			 "MT9M001: skipping decoder media graph creation\n");
+ 	}
+ #endif
+
+-- 
+2.47.2

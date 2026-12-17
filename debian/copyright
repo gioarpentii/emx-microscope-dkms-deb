@@ -1,0 +1,17 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: em28xx-microscope-dkms
+Source: https://github.com/gregkh/linux
+
+Files: *
+Copyright: 2026 EM28xx Microscope contributors
+License: GPL-2
+
+Files: vendor/*
+Copyright: Linux kernel contributors (see individual source file notices)
+License: GPL-2 and other licenses as indicated by individual file SPDX tags
+ The original kernel COPYING file, LICENSES directory and source-file
+ copyright notices are preserved within each packaged baseline.
+
+License: GPL-2
+ On Debian systems the full license text is available at
+ /usr/share/common-licenses/GPL-2.
