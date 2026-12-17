@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Run in a disposable Debian environment with dkms and the target kernel headers.
 set -euo pipefail
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 if [[ $EUID -ne 0 ]]; then echo 'Run as root inside a test VM/container' >&2; exit 1; fi
 package=$(realpath "${1:?path to DKMS .deb required}")
 kernel=${2:?exact target kernel release required}
@@ -19,10 +20,7 @@ compiled="/var/lib/dkms/$module/$version/$kernel/$arch/module"
 mkdir -p dist
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-for name in em28xx em28xx-v4l; do test -s "$compiled/$name.ko"; done
-for ko in "$compiled/"*.ko; do
-    [[ $(modinfo -F vermagic "$ko" | cut -d' ' -f1) == "$kernel" ]]
-    cp "$ko" "$work/"
-done
+"$script_dir/verify-modules.sh" "$compiled" "$kernel" "$work" \
+    "/lib/modules/$kernel/build/include/config/auto.conf"
 printf 'Kernel ABI: %s\nMachine: %s\nPackage: %s\nThese test binaries are not a portable installation package.\n' "$kernel" "$arch" "$version" > "$work/BUILD.txt"
 tar -C "$work" -cJf "dist/em28xx-${version}-${kernel}-${arch}-modules.tar.xz" .
