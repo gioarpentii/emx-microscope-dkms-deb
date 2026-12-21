@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Apply the previously hardware-tested EM2750/MT9M001 fixes, fail on drift."""
+"""Apply the targeted EM2750/MT9M001 fixes, fail on source drift."""
 from pathlib import Path
 import re
 import sys
@@ -35,6 +35,41 @@ def fix_camera(text):
     return replace_once(text, '\t\tcase 0x8431:', '\t\tcase 0x8421:\n\t\tcase 0x8431:')
 
 
+def fix_video_alt(text):
+    # Match the complete manual/bulk decision before the automatic selection.
+    # Both pinned stable series have the same ordering. A changed anchor must
+    # be reviewed, not silently patched into the wrong transfer path.
+    anchor = ('\tif (alt > 0 && alt < dev->num_alt) {\n'
+              '\t\tem28xx_videodbg("alternate forced to %d\\n", dev->alt);\n'
+              '\t\tdev->alt = alt;\n'
+              '\t\tgoto set_alt;\n'
+              '\t}\n'
+              '\tif (dev->analog_xfer_bulk)\n'
+              '\t\tgoto set_alt;\n')
+    quirk = ('''
+\t/*
+\t * EM2750 MT9M001: ALT 7 loses isoc data on the tested Pi;
+\t * ALT 2 loses frame payload without USB errors. ALT 4
+\t * (2304 bytes/microframe) passed a 1000-frame raw tail check
+\t * at 1280x1024 in Bayer mode. Keep manual overrides and
+\t * other modes intact.
+\t */
+\tif (alt == 0 &&
+\t    le16_to_cpu(udev->descriptor.idVendor) == 0xeb1a &&
+\t    le16_to_cpu(udev->descriptor.idProduct) == 0x2750 &&
+\t    dev->em28xx_sensor == EM28XX_MT9M001 &&
+\t    v4l2->format->depth == 8 &&
+\t    dev->num_alt > 4 && dev->alt_max_pkt_size_isoc[4] == 2304) {
+\t\tdev->alt = 4;
+\t\tem28xx_videodbg("MT9M001: ALT 4 Bayer isoc quirk\\n");
+\t\tgoto set_alt;
+\t}
+''')
+    if 'MT9M001: ALT 4 Bayer isoc quirk' in text:
+        raise ValueError('MT9M001 ALT 4 quirk already present; review upstream changes')
+    return replace_once(text, anchor, anchor + quirk)
+
+
 def fix_video(text):
     # Keep upstream error and cleanup paths intact (they differ by series).
     call = '\tret = v4l2_mc_create_media_graph(dev->media_dev);'
@@ -44,7 +79,7 @@ def fix_video(text):
                    '\t\t\t "MT9M001: skipping decoder media graph creation\\n");\n'
                    '\t\tret = 0;\n'
                    '\t} else {\n\t' + call + '\n\t}')
-    return replace_once(text, call, replacement)
+    return fix_video_alt(replace_once(text, call, replacement))
 
 
 def main():

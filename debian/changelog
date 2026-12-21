@@ -1,3 +1,13 @@
+em28xx-microscope (0.1.1) unstable; urgency=medium
+
+  * Select USB isochronous ALT 4 for the eb1a:2750 MT9M001 in 8-bit
+    Bayer mode when using automatic alternate selection.
+  * Preserve manual alternate settings, bulk transfers and other devices;
+    verify the endpoint capacity before applying the quirk.
+  * Reject stale vendored sources and test the generated C selection logic.
+
+ -- EM28xx Microscope Project <maintainer@example.invalid>  Mon, 21 Dec 2026 10:20:00 +0000
+
 em28xx-microscope (0.1.0) unstable; urgency=medium
 
   * Initial experimental DKMS packaging of EM2750/MT9M001 fixes.

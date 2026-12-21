@@ -2,7 +2,7 @@
 
 **Experimental driver packaging for the Empia EM2750 (USB `eb1a:2750`) / Micron MT9M001 (chip ID `0x8421`) USB microscope.**
 
-This repository packages two targeted fixes to the existing Linux EM28xx driver. It does not replace the entire kernel. Install one architecture-independent DKMS `.deb` on Debian ARM64 or AMD64; the package carries the patched source and builds only the EM28xx modules against each installed kernel's headers. There is no network access or full kernel source download during DKMS builds.
+This repository packages targeted fixes to the existing Linux EM28xx driver. It does not replace the entire kernel. Install one architecture-independent DKMS `.deb` on Debian ARM64 or AMD64; the package carries the patched source and builds only the EM28xx modules against each installed kernel's headers. There is no network access or full kernel source download during DKMS builds.
 
 ## Compatibility
 
@@ -10,7 +10,7 @@ This repository packages two targeted fixes to the existing Linux EM28xx driver.
 | --- | --- |
 | Debian 13 Trixie AMD64, Linux 6.12 | Native CI compilation target; earlier manually patched 6.12.95 detected sensor and registered V4L2 |
 | Debian 13 Trixie ARM64, Linux 6.12 | Native CI compilation target |
-| Raspberry Pi ARM64, Linux 6.18 | Source baseline included; previous locally patched Pi 6.18.35 streamed frames; this package and the Pi kernel variant still need testing |
+| Raspberry Pi ARM64, Linux 6.18 | Source baseline included; previous locally patched Pi 6.18.35 streamed frames; 0.1.0 built/loaded on 6.18.65+rpt-rpi-v8 (ARM64); ALT 4 passed a 1000-frame raw tail check; 0.1.1 awaits hardware validation |
 | Other kernel series | Intentionally excluded until reviewed |
 
 The target kernel must have `CONFIG_VIDEO_EM28XX=m` and `CONFIG_VIDEO_EM28XX_V4L2=m`. An enabled built-in companion module is not supported. The package replaces the stock `em28xx` and `em28xx-v4l` modules and any modular EM28xx ALSA/DVB/RC companions to avoid mixing their private internal structures. Other EM28xx devices may therefore also use these modules; use a test machine first. Linux internal APIs and structures can change within a stable series or downstream kernel. Rebuilds can fail or need new source baselines. Do not treat compilation alone as hardware qualification.
@@ -23,7 +23,7 @@ Download the `em28xx-microscope-dkms_<version>_all.deb` release asset and `SHA25
 sha256sum --ignore-missing -c SHA256SUMS
 sudo apt update
 sudo apt install linux-headers-$(uname -r)
-sudo apt install ./em28xx-microscope-dkms_0.1.0_all.deb
+sudo apt install ./em28xx-microscope-dkms_0.1.1_all.deb
 sudo reboot
 ```
 
@@ -45,6 +45,37 @@ The active module path should be in `/lib/modules/<kernel>/updates/dkms/` (depen
 v4l2-ctl -d /dev/videoX --list-formats-ext
 v4l2-ctl -d /dev/videoX --stream-mmap=3 --stream-count=30 --stream-to=/tmp/em2750.raw
 ```
+
+### EM2750 8-bit Bayer streaming
+
+Version 0.1.1 automatically prefers isochronous alternate setting 4
+(2304 bytes/microframe) for USB ID `eb1a:2750` with the detected MT9M001
+sensor and an 8-bit format, provided that the endpoint advertises that
+capacity. Other devices, non-8-bit formats, bulk transfers and valid manual
+alternate settings retain their existing behavior.
+
+For the tested 1280x1024 BA81 mode, no manual ALT setting is needed. Example:
+
+```sh
+v4l2-ctl -d /dev/videoX --set-fmt-video=width=1280,height=1024,pixelformat=BA81 \
+    --stream-mmap=4 --stream-count=20 --stream-to=/tmp/em2750.ba81
+```
+
+The existing `em28xx_v4l` module parameter `alt` remains writable; `0`
+uses automatic selection (including this quirk) and a valid positive value
+overrides it on the next stream start. For temporary comparison, stop capture
+before changing the parameter:
+
+```sh
+echo 5 | sudo tee /sys/module/em28xx_v4l/parameters/alt
+# Restore automatic selection:
+echo 0 | sudo tee /sys/module/em28xx_v4l/parameters/alt
+```
+
+The module parameter is global to the loaded driver, including when accessed
+from a privileged Docker container sharing the host kernel. Hardware
+validation is still required for the new build and modes other than the tested
+1280x1024 BA81 configuration.
 
 If it fails, run `sudo bash scripts/diagnose.sh` from the repository. See [validation](docs/VALIDATION.md).
 
@@ -68,7 +99,7 @@ sudo apt install git ca-certificates python3 build-essential debhelper dh-dkms x
 ./scripts/build-deb.sh
 ```
 
-The first build retrieves two source snapshots from the official stable Linux mirror using the release tags recorded in `sources.tsv`. Each snapshot records its resolved commit in `UPSTREAM`, retains the original license notices and includes only EM28xx and its needed private tuner/frontend headers. `scripts/apply-fixes.py` applies the two changes using exact anchors; unexpected source changes fail instead of silently publishing an unmodified driver. The source versions are maintained independently of the Debian package version. To refresh after reviewing a baseline, update `sources.tsv`, run `scripts/vendor-sources.sh`, bump `VERSION` and `debian/changelog` and rerun all checks.
+The first build retrieves two source snapshots from the official stable Linux mirror using the release tags recorded in `sources.tsv`. Each snapshot records its resolved commit in `UPSTREAM`, retains the original license notices and includes only EM28xx and its needed private tuner/frontend headers. `scripts/apply-fixes.py` applies the targeted changes using exact anchors; unexpected source changes fail instead of silently publishing an unmodified driver. The source versions are maintained independently of the Debian package version. To refresh after reviewing a baseline, update `sources.tsv`, run `scripts/vendor-sources.sh`, bump `VERSION` and `debian/changelog` and rerun all checks.
 
 If you already have clean Git checkouts of the specified tags, you can avoid network use even on the build host:
 
@@ -79,8 +110,8 @@ KERNEL_SOURCE_612=/path/to/linux-6.12 KERNEL_SOURCE_618=/path/to/linux-6.18 ./sc
 
 Outputs under `dist/`:
 
-- `em28xx-microscope-dkms_0.1.0_all.deb` — installable source package (both architectures).
-- `em28xx-microscope-0.1.0-source.tar.xz` — complete source distribution, including both patched baselines.
+- `em28xx-microscope-dkms_0.1.1_all.deb` — installable source package (both architectures).
+- `em28xx-microscope-0.1.1-source.tar.xz` — complete source distribution, including both patched baselines.
 - `SHA256SUMS` — release integrity checksums.
 
 ## GitHub Actions / releases
@@ -90,8 +121,8 @@ The included workflow builds the `.deb` once and then compiles its DKMS modules 
 Create a release after committing a matching `VERSION` and changelog version:
 
 ```sh
-git tag -a v0.1.0 -m 'Initial experimental DKMS package'
-git push origin v0.1.0
+git tag -a v0.1.1 -m 'EM2750 Bayer isochronous ALT 4 workaround'
+git push origin v0.1.1
 ```
 
 For Raspberry Pi-specific kernels, run the same package build test on a dedicated ARM64 test machine with the exact Pi headers. The default CI jobs only validate stock Debian headers; do not mark Raspberry Pi supported until actual testing succeeds.
@@ -100,6 +131,7 @@ For Raspberry Pi-specific kernels, run the same package build test on a dedicate
 
 1. Accept MT9M001 ID `0x8421` beside `0x8431`. Bypass mirrored register `0xff` checking only for those IDs at 7-bit I²C address `0x5d` (8-bit write address `0xba`). The ordinary mirrored-ID check is preserved for other sensors.
 2. Skip the generic decoder media-graph creation for the direct-initialized MT9M001 legacy path, while preserving all existing error cleanup for other devices.
+3. Prefer USB ALT 4 for the identified EM2750/MT9M001 in 8-bit Bayer mode when `alt=0`, after the existing manual and bulk decisions. The endpoint must advertise 2304 bytes/microframe. On the tested Raspberry Pi, ALT 7 produced repeated `-EXDEV` at packet 42 and ALT 2 returned large zero-filled frame tails without USB errors; manually selected ALT 4 passed the raw tail check. This is a scoped workaround, not a confirmed root-cause USB controller fix.
 
 `patches/recovered-linux-6.12.patch.txt` preserves the previously generated diff for reference. Its original hunk counts are invalid, so it is **not** fed to `patch`; the validated transformation script is authoritative. No new exposure or gain controls, full sensor subdevice implementation or image-processing features are claimed.
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import importlib.util
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -23,7 +24,15 @@ CAMERA = '''\t\t/* Read chip ID from register 0xff */
 \t\tcase 0x8431:
 \t\t\tdev->em28xx_sensor = EM28XX_MT9M001;
 '''
-VIDEO = '''#ifdef CONFIG_MEDIA_CONTROLLER
+ALT_SELECTION = '''\tif (alt > 0 && alt < dev->num_alt) {
+\t\tem28xx_videodbg("alternate forced to %d\\n", dev->alt);
+\t\tdev->alt = alt;
+\t\tgoto set_alt;
+\t}
+\tif (dev->analog_xfer_bulk)
+\t\tgoto set_alt;
+'''
+VIDEO = ALT_SELECTION + '''#ifdef CONFIG_MEDIA_CONTROLLER
 \tret = v4l2_mc_create_media_graph(dev->media_dev);
 \tif (ret) {
 \t\tem28xx_v4l2_media_release(dev);
@@ -50,6 +59,79 @@ class FixTests(unittest.TestCase):
         self.assertIn('em28xx_v4l2_media_release(dev);', output)
         self.assertIn('goto unregister_dev;', output)
         self.assertEqual(output.count('v4l2_mc_create_media_graph'), 1)
+
+    def test_alt_quirk_rejects_source_drift(self):
+        with self.assertRaises(ValueError):
+            fixes.fix_video(VIDEO.replace('if (dev->analog_xfer_bulk)', 'if (changed)'))
+        with self.assertRaises(ValueError):
+            fixes.fix_video_alt(fixes.fix_video_alt(ALT_SELECTION))
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler not available')
+    def test_alt_quirk_selection(self):
+        # Compile and exercise the generated C decision with minimal stubs.
+        # The sentinel 7 represents the unchanged upstream automatic path.
+        source = """
+#include <assert.h>
+#define EM28XX_MT9M001 1
+#define le16_to_cpu(x) (x)
+#define em28xx_videodbg(...) ((void)0)
+struct fmt { int depth; };
+struct v4l2 { struct fmt *format; };
+struct usb_device { struct { int idVendor, idProduct; } descriptor; };
+struct em28xx {
+    int alt, num_alt, analog_xfer_bulk, em28xx_sensor;
+    int alt_max_pkt_size_isoc[8];
+};
+static int select_alt(struct em28xx *dev, struct usb_device *udev,
+                      struct v4l2 *v4l2, int alt)
+{
+    dev->alt = 0;
+""" + fixes.fix_video_alt(ALT_SELECTION) + """
+    dev->alt = 7;
+set_alt:
+    return dev->alt;
+}
+int main(void)
+{
+    struct fmt format = {8};
+    struct v4l2 v4l2 = {&format};
+    struct usb_device usb = {{0xeb1a, 0x2750}};
+    struct em28xx dev = { .num_alt = 8, .em28xx_sensor = EM28XX_MT9M001,
+                          .alt_max_pkt_size_isoc = {[4] = 2304} };
+    assert(select_alt(&dev, &usb, &v4l2, 0) == 4);
+    assert(select_alt(&dev, &usb, &v4l2, 2) == 2);
+    assert(select_alt(&dev, &usb, &v4l2, 3) == 3);
+    assert(select_alt(&dev, &usb, &v4l2, 7) == 7);
+    dev.analog_xfer_bulk = 1;
+    assert(select_alt(&dev, &usb, &v4l2, 0) == 0);
+    dev.analog_xfer_bulk = 0;
+    usb.descriptor.idVendor = 0x1234;
+    assert(select_alt(&dev, &usb, &v4l2, 0) == 7);
+    usb.descriptor.idVendor = 0xeb1a;
+    usb.descriptor.idProduct = 0x1234;
+    assert(select_alt(&dev, &usb, &v4l2, 0) == 7);
+    usb.descriptor.idProduct = 0x2750;
+    dev.em28xx_sensor = 0;
+    assert(select_alt(&dev, &usb, &v4l2, 0) == 7);
+    dev.em28xx_sensor = EM28XX_MT9M001;
+    format.depth = 16;
+    assert(select_alt(&dev, &usb, &v4l2, 0) == 7);
+    format.depth = 8;
+    dev.num_alt = 4;
+    assert(select_alt(&dev, &usb, &v4l2, 0) == 7);
+    dev.num_alt = 8;
+    dev.alt_max_pkt_size_isoc[4] = 2048;
+    assert(select_alt(&dev, &usb, &v4l2, 0) == 7);
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / 'alt.c'
+            exe = pathlib.Path(tmp) / 'alt'
+            src.write_text(source)
+            subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror',
+                            str(src), '-o', str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
 
     def test_drift_rejected(self):
         for original, fn in [(CAMERA, fixes.fix_camera), (VIDEO, fixes.fix_video)]:
