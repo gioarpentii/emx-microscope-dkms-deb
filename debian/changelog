@@ -1,3 +1,13 @@
+em28xx-microscope (0.1.2) unstable; urgency=medium
+
+  * Add direct MT9M001 shutter-width and global-gain V4L2 controls
+    for the eb1a:2750 microscope; default to unity gain while keeping
+    the existing 2772-row shutter width.
+  * Skip videobuf2 VBI queue initialization when VBI is unsupported.
+  * Preserve the tested ALT 4 Bayer workaround and reject old source caches.
+
+ -- EM28xx Microscope Project <maintainer@example.invalid>  Mon, 21 Dec 2026 14:15:00 +0000
+
 em28xx-microscope (0.1.1) unstable; urgency=medium
 
   * Select USB isochronous ALT 4 for the eb1a:2750 MT9M001 in 8-bit

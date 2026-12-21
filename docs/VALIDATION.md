@@ -17,6 +17,32 @@
 - Repeat the 1000-frame raw tail check and inspect the captured image and new kernel messages. Confirm other devices/modes preserve their normal automatic selection. Do not treat frame length or zero-tail checks alone as proof of picture integrity.
 - For 0.1.1, all 13 local tests passed, including the C decision regression test with stubs, and the transformation applied to both pinned source versions. These checks do not compile or exercise the kernel USB driver.
 
+### Regression checks for MT9M001 controls (0.1.2)
+
+- Version 0.1.1 streamed without the original block artifacts. A 1280x1024
+  raw capture under the pink specimen had about 59% of samples at 255;
+  two consecutive captures had similar clipping. Bayer reinterpretation
+  alone is insufficient to identify colors in such a saturated image.
+- Check that the actual loaded modules match the DKMS module files (including
+  every enabled companion). Reconnect, inspect the new kernel messages for
+  `MT9M001: raw sensor exposure/gain controls initialized`, and confirm no
+  `vb2_core_queue_init` warning on webcam registration.
+- With capture stopped, set `alt=0`, query `--list-ctrls`, check defaults
+  `exposure=2772,gain=8`, then capture 20 raw BA81 frames with identical
+  illumination at gain 8, 16 and 46. Compare sample histograms and clipping
+  across the four Bayer positions. The V4L2 readout is a cached control value,
+  not a sensor readback. With `video_debug=1`, inspect sensor register write
+  messages for 0x09 and 0x35. Watch for I2C errors or registration failure.
+- If necessary, reduce exposure gradually at gain 8; shutter changes may
+  affect frame timing. Repeat the 1000-frame test at the chosen exposure,
+  measure actual frame rate and confirm active ALT 4, stable frame payloads
+  and no new USB errors. Stop if a kernel warning or Oops occurs.
+- Do not claim the Bayer phase, accurate color balance or saturation fix
+  until raw captures at nonsaturating exposure are compared with a reference.
+- Local tests cover the generated register encoding, scope, I2C error handling,
+  VBI guard and source drift on pinned series; actual sensor effects and
+  Raspberry Pi module compilation/loading still require physical testing.
+
 ## Build verification
 
 - Run `python3 -m unittest discover -s tests -v`.

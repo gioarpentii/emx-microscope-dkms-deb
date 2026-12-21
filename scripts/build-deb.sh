@@ -4,14 +4,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(cat VERSION)
 [[ "$version" == "$(dpkg-parsechangelog -SVersion)" ]] || { echo 'VERSION and debian/changelog disagree' >&2; exit 1; }
-# Re-vendor old caches rather than packaging the pre-quirk driver as 0.1.1.
-marker='MT9M001: ALT 4 Bayer isoc quirk'
+# Re-vendor old caches rather than packaging a pre-exposure-control driver.
+markers=('MT9M001: ALT 4 Bayer isoc quirk'
+         'MT9M001: raw sensor exposure/gain controls'
+         'Skip unregistered VBI queue')
 needs_vendor=0
 for series in 6.12 6.18; do
-    if [[ ! -f vendor/$series/UPSTREAM ]] ||
-        ! grep -Fq "$marker" "vendor/$series/drivers/media/usb/em28xx/em28xx-video.c"; then
+    if [[ ! -f vendor/$series/UPSTREAM ]]; then
         needs_vendor=1
     fi
+    for marker in "${markers[@]}"; do
+        if ! grep -Fq "$marker" "vendor/$series/drivers/media/usb/em28xx/em28xx-video.c"; then
+            needs_vendor=1
+        fi
+    done
 done
 if [[ $needs_vendor == 1 ]]; then
     scripts/vendor-sources.sh
@@ -38,7 +44,9 @@ grep -Fx "PACKAGE_VERSION=\"$version\"" "$installed/dkms.conf"
 for series in 6.12 6.18; do
     grep -Fq 'case 0x8421:' "$installed/vendor/$series/drivers/media/usb/em28xx/em28xx-camera.c"
     grep -Fq 'MT9M001: skipping decoder media graph creation' "$installed/vendor/$series/drivers/media/usb/em28xx/em28xx-video.c"
-    grep -Fq "$marker" "$installed/vendor/$series/drivers/media/usb/em28xx/em28xx-video.c"
+    for marker in "${markers[@]}"; do
+        grep -Fq "$marker" "$installed/vendor/$series/drivers/media/usb/em28xx/em28xx-video.c"
+    done
 done
 (cd dist && sha256sum "em28xx-microscope-dkms_${version}_all.deb" "em28xx-microscope-${version}-source.tar.xz" > SHA256SUMS)
 ls -lh dist/
