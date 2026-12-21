@@ -16,7 +16,11 @@ override_dh_auto_install:
 	test -f vendor/6.12/UPSTREAM
 	test -f vendor/6.18/UPSTREAM
 	grep -Fq 'MT9M001: ALT 4 Bayer isoc quirk' vendor/6.12/drivers/media/usb/em28xx/em28xx-video.c
+	grep -Fq 'MT9M001: raw sensor exposure/gain controls' vendor/6.12/drivers/media/usb/em28xx/em28xx-video.c
+	grep -Fq 'Skip unregistered VBI queue' vendor/6.12/drivers/media/usb/em28xx/em28xx-video.c
 	grep -Fq 'MT9M001: ALT 4 Bayer isoc quirk' vendor/6.18/drivers/media/usb/em28xx/em28xx-video.c
+	grep -Fq 'MT9M001: raw sensor exposure/gain controls' vendor/6.18/drivers/media/usb/em28xx/em28xx-video.c
+	grep -Fq 'Skip unregistered VBI queue' vendor/6.18/drivers/media/usb/em28xx/em28xx-video.c
 	install -d $(DEST)
 	install -m 755 dkms/build-module.sh $(DEST)/build-module.sh
 	cp -a vendor $(DEST)/

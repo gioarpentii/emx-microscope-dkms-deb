@@ -32,7 +32,18 @@ ALT_SELECTION = '''\tif (alt > 0 && alt < dev->num_alt) {
 \tif (dev->analog_xfer_bulk)
 \t\tgoto set_alt;
 '''
-VIDEO = ALT_SELECTION + '''#ifdef CONFIG_MEDIA_CONTROLLER
+VIDEO = ALT_SELECTION + '''static int em28xx_s_ctrl(struct v4l2_ctrl *ctrl)
+{
+	int ret = -EINVAL;
+
+	switch (ctrl->id) {
+	case V4L2_CID_AUDIO_MUTE:
+		break;
+	}
+}
+	/* Setup Videobuf2 for VBI capture */
+''' + fixes.CONTROL_SETUP + '''
+#ifdef CONFIG_MEDIA_CONTROLLER
 \tret = v4l2_mc_create_media_graph(dev->media_dev);
 \tif (ret) {
 \t\tem28xx_v4l2_media_release(dev);
@@ -65,6 +76,93 @@ class FixTests(unittest.TestCase):
             fixes.fix_video(VIDEO.replace('if (dev->analog_xfer_bulk)', 'if (changed)'))
         with self.assertRaises(ValueError):
             fixes.fix_video_alt(fixes.fix_video_alt(ALT_SELECTION))
+
+    def test_sensor_control_registration_and_vbi_guard(self):
+        output = fixes.fix_video(VIDEO)
+        self.assertIn('V4L2_CID_EXPOSURE, 1, 2772, 1, 2772', output)
+        self.assertIn('V4L2_CID_GAIN, 8, 64, 2, 8', output)
+        self.assertIn('em28xx_mt9m001_write(dev, 0x09, ctrl->val)', output)
+        self.assertIn('em28xx_mt9m001_write(dev, 0x35,', output)
+        self.assertIn('ret = v4l2_ctrl_handler_setup(hdl);', output)
+        self.assertIn('if (!em28xx_vbi_supported(dev))\n\t\treturn 0;', output)
+        with self.assertRaises(ValueError):
+            fixes.fix_video(VIDEO.replace(fixes.CONTROL_SETUP, 'changed'))
+        with self.assertRaises(ValueError):
+            fixes.fix_video(VIDEO.replace('Setup Videobuf2 for VBI capture',
+                                         'changed'))
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler not available')
+    def test_sensor_gain_and_i2c_write(self):
+        source = """
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <errno.h>
+typedef uint8_t u8;
+typedef uint16_t u16;
+#define EM28XX_MT9M001 1
+#define le16_to_cpu(x) (x)
+#define em28xx_videodbg(...) ((void)0)
+#define interface_to_usbdev(x) (x)
+struct usb_device { struct { int idVendor, idProduct; } descriptor; };
+struct em28xx {
+    struct usb_device *intf;
+    int em28xx_sensor, is_webcam, i2c_adap[2], def_i2c_bus;
+};
+struct i2c_msg { int addr, len; u8 *buf; };
+static int transferred, result = 1;
+static u8 written[3];
+static int i2c_transfer(int *adapter, struct i2c_msg *msg, int count)
+{
+    assert(*adapter == 42 && count == 1);
+    assert(msg->addr == 0x5d && msg->len == 3);
+    for (int i = 0; i < 3; i++)
+        written[i] = msg->buf[i];
+    transferred++;
+    return result;
+}
+""" + fixes.SENSOR_HELPERS + """
+int main(void)
+{
+    struct usb_device usb = {{0xeb1a, 0x2750}};
+    struct em28xx dev = {&usb, EM28XX_MT9M001, 1, {0, 42}, 1};
+    assert(em28xx_mt9m001_gain_reg(8) == 0x08);
+    assert(em28xx_mt9m001_gain_reg(16) == 0x10);
+    assert(em28xx_mt9m001_gain_reg(32) == 0x20);
+    assert(em28xx_mt9m001_gain_reg(34) == 0x51);
+    assert(em28xx_mt9m001_gain_reg(46) == 0x57);
+    assert(em28xx_mt9m001_gain_reg(64) == 0x60);
+    assert(em28xx_mt9m001_write(&dev, 0x09, 2772) == 0);
+    assert(written[0] == 0x09 && written[1] == 0x0a && written[2] == 0xd4);
+    assert(em28xx_mt9m001_write(&dev, 0x35, 8) == 0);
+    assert(written[0] == 0x35 && written[1] == 0 && written[2] == 8);
+    result = -ENXIO;
+    assert(em28xx_mt9m001_write(&dev, 0x35, 8) == -ENXIO);
+    result = 0;
+    assert(em28xx_mt9m001_write(&dev, 0x35, 8) == -EIO);
+    assert(transferred == 4);
+    usb.descriptor.idVendor = 0x1234;
+    assert(em28xx_mt9m001_write(&dev, 0x35, 8) == -EINVAL);
+    usb.descriptor.idVendor = 0xeb1a;
+    usb.descriptor.idProduct = 0x1234;
+    assert(em28xx_mt9m001_write(&dev, 0x35, 8) == -EINVAL);
+    usb.descriptor.idProduct = 0x2750;
+    dev.em28xx_sensor = 0;
+    assert(em28xx_mt9m001_write(&dev, 0x35, 8) == -EINVAL);
+    dev.em28xx_sensor = EM28XX_MT9M001;
+    dev.is_webcam = 0;
+    assert(em28xx_mt9m001_write(&dev, 0x35, 8) == -EINVAL);
+    assert(transferred == 4);
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / 'sensor.c'
+            exe = pathlib.Path(tmp) / 'sensor'
+            src.write_text(source)
+            subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror',
+                            str(src), '-o', str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
 
     @unittest.skipUnless(shutil.which('cc'), 'C compiler not available')
     def test_alt_quirk_selection(self):
